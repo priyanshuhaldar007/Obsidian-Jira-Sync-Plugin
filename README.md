@@ -71,6 +71,6 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 
 ## Credits
 
-- Created by [Priyanshu Haldar](https://your-website-or-github)
+- Created by [Priyanshu Haldar](https://github.com/priyanshuhaldar007/)
 - Built using [Obsidian API](https://github.com/obsidianmd/obsidian-api)
 - Makes use of JIRA REST API

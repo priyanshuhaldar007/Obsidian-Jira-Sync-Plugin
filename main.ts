@@ -157,46 +157,6 @@ export default class JiraKanbanPlugin extends Plugin {
 	}
 
 	/**
-	 * Clean up duplicate cards across all sections before sync
-	 */
-	private cleanupDuplicates(sections: any[]) {
-		const seenKeys = new Set<string>();
-		const keysToRemove: string[] = [];
-		
-		// First pass: identify all duplicate keys
-		for (const section of sections) {
-			const lines = section.body.split('\n');
-			for (const line of lines) {
-				if (line.match(/^- \[[ xX]\]/)) {
-					// Extract key from various possible formats
-					const keyMatch = line.match(/Ticket ([A-Z]+-\d+)/) || 
-									line.match(/\[([A-Z]+-\d+)\]/) ||
-									line.match(/([A-Z]+-\d+)/);
-					
-					if (keyMatch) {
-						const key = keyMatch[1];
-						if (seenKeys.has(key)) {
-							keysToRemove.push(key);
-						} else {
-							seenKeys.add(key);
-						}
-					}
-				}
-			}
-		}
-
-		console.log("Identified duplicate keys for removal:", keysToRemove);
-		console.log("seenKeys:", Array.from(seenKeys));
-		
-		
-		// Second pass: remove all instances of duplicate keys
-		for (const key of keysToRemove) {
-			console.log(`Cleaning up all instances of duplicate key: ${key}`);
-			this.removeExistingCard(sections, key);
-		}
-	}
-
-	/**
 	 * Maps individual Kanban cards from a section's body to their JIRA ticket ID.
 	 *
 	 * @param {object} sectionObject The section object containing the 'body' string.
@@ -252,7 +212,6 @@ export default class JiraKanbanPlugin extends Plugin {
 		}
 
 		console.log("Found kanban sections:", sections);
-		// console.log("Found kanban sections:", sections.map(s => s.name));
 
 		// Iterate over seactions and map ticket numbers to cards
 		let sectionCardMaps: Map<string, Array<string>> = new Map();
@@ -265,10 +224,6 @@ export default class JiraKanbanPlugin extends Plugin {
 		}
 
 		console.log("Mapped existing cards:", Array.from(sectionCardMaps.entries()));
-		
-
-		// Clean up any existing duplicates first
-		// this.cleanupDuplicates(sections);
 
 		try{
 			// Process each Jira issue
@@ -286,12 +241,8 @@ export default class JiraKanbanPlugin extends Plugin {
 		}
 
 		// Rebuild and save the kanban file
-		// const updatedContent = this.rebuildKanbanContent(content, sections);
-		// await this.app.vault.modify(kanbanFile, updatedContent);
 		const updatedContent = this.rebuildKanbanContentModified( sections);
 		await this.app.vault.modify(kanbanFile, updatedContent);
-		
-		// console.log(`Updated kanban board with ${processedKeys.size} issues`);
 	}
 
 	/**
@@ -331,25 +282,6 @@ export default class JiraKanbanPlugin extends Plugin {
 		}
 		
 		return file;
-	}
-
-	/**
-	 * Check if a card with the given key already exists in any section
-	 */
-	private cardExists(sections: any[], key: string): boolean {
-		for (const section of sections) {
-			const lines = section.body.split('\n');
-			for (const line of lines) {
-				if (line.match(/^- \[[ xX]\]/) && (
-					line.includes(`[${key}]`) || 
-					line.includes(`Ticket ${key}`) ||
-					line.includes(key)
-				)) {
-					return true;
-				}
-			}
-		}
-		return false;
 	}
 
 	/**
@@ -523,167 +455,6 @@ _Describe the issue or task here._
 	}
 
 	/**
-	 * Remove existing card containing the given key from all sections (improved version)
-	 */
-	private removeExistingCard(sections: any[], key: string) {
-		for (const section of sections) {
-			const lines = section.body.split('\n');
-			const filteredLines: string[] = [];
-			let i = 0;
-			let removedCount = 0;
-
-			while (i < lines.length) {
-				const line = lines[i];
-				
-				// Check if this line starts a card and contains our key
-				// More robust check - look for the key in brackets or as ticket reference
-				if (line.match(/^- \[[ xX]\]/) && (
-					line.includes(`[${key}]`) || 
-					line.includes(`${key}`) ||
-					line.includes(`Ticket ${key}`)
-				)) {
-					removedCount++;
-					console.log(`Removing existing card for ${key} from section "${section.name}"`);
-					
-					// Skip the main card line
-					i++;
-					
-					// Skip all indented lines that belong to this card
-					while (i < lines.length) {
-						const nextLine = lines[i];
-						
-						// If next line is indented (starts with tab or spaces) or is a link, it belongs to this card
-						if (nextLine.startsWith('\t') || 
-							nextLine.startsWith('    ') ||
-							nextLine.trim().startsWith('[') ||
-							nextLine.trim().startsWith('#')) {
-							i++;
-							continue;
-						}
-						
-						// If we hit another card, stop
-						if (nextLine.match(/^- \[[ xX]\]/)) {
-							break;
-						}
-						
-						// If we hit a heading, stop
-						if (nextLine.match(/^##/)) {
-							break;
-						}
-						
-						// If it's an empty line, check the next non-empty line
-						if (nextLine.trim() === '') {
-							let j = i + 1;
-							while (j < lines.length && lines[j].trim() === '') {
-								j++;
-							}
-							
-							// If the next non-empty line is another card or heading, we're done
-							if (j < lines.length && (
-								lines[j].match(/^- \[[ xX]\]/) || 
-								lines[j].match(/^##/)
-							)) {
-								break;
-							}
-							
-							// Otherwise, skip this empty line and continue
-							i++;
-							continue;
-						}
-						
-						// If we get here, we've reached content that doesn't belong to this card
-						break;
-					}
-				} else {
-					filteredLines.push(line);
-					i++;
-				}
-			}
-			
-			if (removedCount > 0) {
-				console.log(`Removed ${removedCount} duplicate cards for ${key} from section "${section.name}"`);
-				
-				// Rebuild section body and clean up extra newlines
-				section.body = filteredLines.join('\n')
-					.replace(/\n{3,}/g, '\n\n') // Collapse multiple newlines
-					.replace(/^\n+/, '') // Remove leading newlines after heading
-					.replace(/\n+$/, '\n'); // Ensure single trailing newline
-				
-				// Make sure we have the section heading
-				if (!section.body.startsWith(`## ${section.name}`)) {
-					section.body = `## ${section.name}\n\n` + section.body;
-				}
-			}
-		}
-	}
-
-	/**
-	 * Find the best section for a given Jira status based on predefined mappings
-	 */
-	private findBestSectionForStatus(status: string, sections: any[]): number {
-		const statusLower = status.toLowerCase().trim();
-
-		// Define the status mapping from Jira to Kanban sections
-		const statusMapping: { [key: string]: string[] } = {
-			"to do": ["to do"],
-			"dev in progress": ["in progress"],
-			"qa-feedback": ["in progress"],
-			"dev done": ["dev done( in qa )", "dev done (in qa)", "dev done"],
-			"ready to qa": ["dev done( in qa )", "dev done (in qa)", "dev done"],
-			"pat": ["waiting for review"],
-			"ready to live": ["waiting for review"],
-			"done": ["added to live", "completed"]
-		};
-
-		// Check for exact mapping first
-		for (const [jiraStatus, kanbanOptions] of Object.entries(statusMapping)) {
-			if (statusLower.includes(jiraStatus)) {
-				// Try to find the best matching section
-				for (const kanbanSection of kanbanOptions) {
-					for (let i = 0; i < sections.length; i++) {
-						const sectionName = sections[i].name.toLowerCase().trim();
-						if (sectionName === kanbanSection || sectionName.includes(kanbanSection)) {
-							return i;
-						}
-					}
-				}
-			}
-		}
-
-		// Fallback: exact name match (case-insensitive)
-		for (let i = 0; i < sections.length; i++) {
-			if (sections[i].name.trim().toLowerCase() === statusLower) {
-				return i;
-			}
-		}
-
-		// Fallback: section name contains status
-		for (let i = 0; i < sections.length; i++) {
-			if (sections[i].name.toLowerCase().includes(statusLower)) {
-				return i;
-			}
-		}
-
-		// Fallback: status contains section name
-		for (let i = 0; i < sections.length; i++) {
-			if (statusLower.includes(sections[i].name.trim().toLowerCase())) {
-				return i;
-			}
-		}
-
-		// Final fallback to "To Do" section
-		for (let i = 0; i < sections.length; i++) {
-			const name = sections[i].name.toLowerCase();
-			if (name.includes("to do") || name === "todo") {
-				return i;
-			}
-		}
-
-		// Default to first section
-		return 0;
-	}
-
-	/**
 	 * Create a kanban card for an issue
 	 */
 	private createKanbanCard(issue: any, summary: string): string {
@@ -731,70 +502,6 @@ _Describe the issue or task here._
 		cardLines.push('\n');
 		
 		return cardLines.join('\n');
-	}
-
-	/**
-	 * Add a card to the beginning of a section
-	 */
-	private addCardToSection(section: any, card: string) {
-		const lines = section.body.split('\n');
-		const headingLine = lines[0] || `## ${section.name}`;
-		
-		// Find the first non-empty line after the heading to insert the card
-		let insertIndex = 1;
-		while (insertIndex < lines.length && lines[insertIndex].trim() === '') {
-			insertIndex++;
-		}
-		
-		// Build the new section body
-		const beforeCard = lines.slice(0, insertIndex);
-		const afterCard = lines.slice(insertIndex);
-		
-		// Ensure proper spacing
-		const newLines = [...beforeCard];
-		
-		// Add a blank line after heading if not present
-		if (newLines.length === 1) {
-			newLines.push('');
-		}
-		
-		// Add the card
-		newLines.push(card);
-		
-		// Add spacing before existing content if any
-		if (afterCard.length > 0 && afterCard.some((line: string) => line.trim() !== '')) {
-			newLines.push('');
-			newLines.push(...afterCard);
-		}
-		
-		section.body = newLines.join('\n');
-		
-		// Ensure section ends with a single newline
-		if (!section.body.endsWith('\n')) {
-			section.body += '\n';
-		}
-	}
-
-	/**
-	 * Rebuild the complete kanban content from sections
-	 */
-	private rebuildKanbanContent(originalContent: string, sections: any[]): string {
-		const preamble = originalContent.slice(0, sections[0].start);
-		let rebuilt = preamble;
-		
-		for (let i = 0; i < sections.length; i++) {
-			const section = sections[i];
-			rebuilt += section.body;
-			
-			// Ensure proper spacing between sections
-			if (i < sections.length - 1 && !section.body.endsWith('\n\n')) {
-				if (!section.body.endsWith('\n')) {
-					rebuilt += '\n';
-				}
-			}
-		}
-		
-		return rebuilt;
 	}
 
 	/**
