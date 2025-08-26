@@ -11,6 +11,7 @@ interface JiraPluginSettings {
 	syncIntervalHours: number; // How often to sync (0 = manual only)
 	kanbanFileName: string;  // Name of the kanban markdown file
 	noteBasePath: string;    // Where to create individual task notes
+	sprintId: string;    // Where to create individual task notes
 }
 
 /**
@@ -22,7 +23,8 @@ const DEFAULT_SETTINGS: JiraPluginSettings = {
 	apiToken: "",
 	syncIntervalHours: 12,
 	kanbanFileName: "Daily Task Kanban.md",
-	noteBasePath: 'Rtcamp Client Projects/IE/Task Notes'
+	noteBasePath: 'Rtcamp Client Projects/IE/Task Notes',
+	sprintId: '1927'
 };
 
 const STATUS_MAPPING: { [key: string]: string[] } = {
@@ -54,6 +56,16 @@ export default class JiraKanbanPlugin extends Plugin {
 		// Initial sync and schedule periodic updates
 		await this.syncJiraToKanban();
 		this.schedulePeriodicSync();
+	}
+
+	/**
+	 * 
+	 * @param url 
+	 * @param newSprintId 
+	 * @returns 
+	 */
+	public replaceSprintId(url: string, newSprintId: string): string {
+		return url.replace(/(sprint%20%3D%20)(\d+)(%20AND)/, `$1${newSprintId}$3`);
 	}
 
 	/**
@@ -143,6 +155,10 @@ export default class JiraKanbanPlugin extends Plugin {
 	 */
 	private async fetchJiraIssues(): Promise<any[]> {
 		const auth = btoa(`${this.settings.email}:${this.settings.apiToken}`);
+
+		// Updating the API URL with the latest sprint ID
+		this.settings.jiraApiUrl = this.replaceSprintId( this.settings.jiraApiUrl, this.settings.sprintId );
+		console.log("Updated Jira API URL:", this.settings.jiraApiUrl);
 		
 		const response = await requestUrl({
 			url: this.settings.jiraApiUrl,
@@ -627,6 +643,20 @@ class JiraKanbanSettingTab extends PluginSettingTab {
 						await this.plugin.syncJiraToKanban();
 						new Notice("Sync complete!");
 					});
-			});
+				}
+			);
+
+		// Setting for entring sprint id
+		new Setting(containerEl)
+			.setName("Sprint Id")
+			.setDesc("Id of the sprint for which data is to be fetched")
+			.addText(text => text
+				.setPlaceholder("1927")
+				.setValue(this.plugin.settings.sprintId)
+				.onChange(async (value) => {
+					this.plugin.settings.sprintId = value.trim();
+					await this.plugin.saveSettings();
+				})
+			);
 	}
 }
