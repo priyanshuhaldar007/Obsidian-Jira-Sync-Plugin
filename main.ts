@@ -244,14 +244,14 @@ export default class JiraKanbanPlugin extends Plugin {
 		try{
 			// Process each Jira issue
 			for (const issue of issues) {
-				if( issue.fields.hasOwnProperty('parent') ){
+				if( issue.fields.hasOwnProperty('parent') && issue.fields.parent.fields.issuetype.name !== 'Epic' ){
 					continue; // Skip sub-tasks
 				}
 
 				await this.processIssue(issue, sections, sectionCardMaps);
 			}
 		} catch (error) {
-			console.error("Error processing issues 2:", error);
+			console.error("Error processing issues:", error);
 			new Notice("Error processing Jira issues — see console for details.");
 			return;
 		}
